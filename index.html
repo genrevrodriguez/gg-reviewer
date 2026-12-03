@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#173d35">
+  <meta name="description" content="An offline-first NCLEX flashcard and spaced-repetition study app.">
+  <title>GG</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="home">GG</span></a>
+    <div class="top-actions">
+      <span id="connection-status" class="status-pill hidden"><span class="status-dot"></span>Offline ready</span>
+      <button id="theme-toggle" class="icon-button" type="button" aria-label="Toggle color theme" title="Toggle color theme">◐</button>
+    </div>
+  </header>
+
+  <main>
+
+    <nav class="tabs" aria-label="Main navigation">
+      <button class="tab active" data-view="decks" type="button"><span>▦</span> Decks</button>
+      <button class="tab" data-view="study" type="button"><span>◉</span> Study</button>
+      <button class="tab" data-view="cards" type="button"><span>▤</span> Cards</button>
+      <button class="tab" data-view="data" type="button"><span>↗</span> Stats &amp; Backup</button>
+    </nav>
+
+    <section id="view-decks" class="view active" aria-labelledby="decks-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">OVERVIEW</p><h2 id="decks-heading">Your decks</h2></div>
+        <button id="add-deck" class="button button-outline" type="button">＋ New deck</button>
+      </div>
+      <p class="deck-tree-hint">Cards appear under their deck. Drag a grip to reorder within or move between decks, or use the arrow buttons to reorder on mobile.</p>
+      <div id="deck-summary" class="summary-strip"></div>
+      <div id="deck-list" class="deck-tree" role="list" aria-label="Deck hierarchy"></div>
+    </section>
+
+    <section id="view-study" class="view" aria-labelledby="study-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">DAILY PRACTICE</p><h2 id="study-heading">Study session</h2></div>
+      </div>
+      <div id="study-setup" class="study-setup">
+        <div class="setup-card">
+          <label for="study-deck">Choose a deck</label>
+          <select id="study-deck"><option value="all">All decks</option></select>
+          <label class="check-row"><input id="cram-mode" type="checkbox"> Cram session <span>Include cards that aren’t due yet</span></label>
+          <label class="check-row study-random-row"><input id="study-order-random" type="checkbox"> Randomize card order</label>
+          <div id="study-ready-count" class="ready-count"></div>
+          <button id="start-study" class="button button-primary button-wide" type="button">Start studying <span>→</span></button>
+        </div>
+      </div>
+      <div id="study-session" class="study-session hidden">
+        <div class="session-meta"><button id="end-study" class="text-button" type="button">← End session</button><span id="session-position"></span></div>
+        <article id="flashcard" class="flashcard" tabindex="0" role="button" aria-label="Flashcard. Activate to reveal the answer.">
+          <div class="card-topline"><span id="card-deck" class="tag-pill"></span><span id="card-type" class="tag-pill hidden">Cloze deletion</span><span id="card-state" class="muted"></span></div>
+          <div id="card-front" class="card-front"></div>
+          <div id="card-answer" class="card-answer hidden">
+            <div class="answer-divider"><span>ANSWER</span></div>
+            <div id="card-back-wrap"><div id="card-back" class="answer-main"></div></div>
+            <div id="card-rationale-wrap" class="answer-section hidden"><h3>NCLEX rationale / clinical pearl</h3><div id="card-rationale"></div></div>
+            <div id="card-safety-wrap" class="answer-section safety-section hidden"><h3>Key labs &amp; safety checks</h3><div id="card-safety"></div></div>
+            <div id="card-tags" class="card-tags"></div>
+          </div>
+          <div id="flip-hint" class="flip-hint">Tap or press <kbd>Space</kbd> to reveal</div>
+        </article>
+        <div id="rating-panel" class="rating-panel hidden">
+          <p>How well did you know it?</p>
+          <div class="rating-buttons">
+            <button class="rating rating-again" data-rating="again" type="button"><strong>Again</strong><small>1 <span class="rating-preview"></span></small></button>
+            <button class="rating rating-hard" data-rating="hard" type="button"><strong>Hard</strong><small>2 <span class="rating-preview"></span></small></button>
+            <button class="rating rating-good" data-rating="good" type="button"><strong>Good</strong><small>3 <span class="rating-preview"></span></small></button>
+            <button class="rating rating-easy" data-rating="easy" type="button"><strong>Easy</strong><small>4 <span class="rating-preview"></span></small></button>
+          </div>
+          <p class="shortcut-note">Use keys 1–4 to rate</p>
+        </div>
+        <div id="session-complete" class="complete-card hidden"><div class="complete-icon">✓</div><h3>That’s a session well done.</h3><p id="complete-message"></p><button id="study-again" class="button button-primary" type="button">Study more cards</button></div>
+      </div>
+    </section>
+
+    <section id="view-cards" class="view" aria-labelledby="cards-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">YOUR LIBRARY</p><h2 id="cards-heading">Manage cards</h2></div>
+        <button id="add-card" class="button button-primary" type="button">＋ Add card</button>
+      </div>
+      <div class="filters">
+        <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="card-search" type="search" placeholder="Search cards…" autocomplete="off"></label>
+        <select id="filter-deck" aria-label="Filter by deck"><option value="">All decks</option></select>
+      </div>
+      <div id="card-count" class="list-caption"></div>
+      <div id="card-list" class="card-list"></div>
+    </section>
+
+    <section id="view-data" class="view" aria-labelledby="data-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">YOUR PROGRESS</p><h2 id="data-heading">Stats &amp; backup</h2></div>
+      </div>
+      <div id="stats-grid" class="stats-grid"></div>
+      <div class="data-grid">
+        <article class="panel">
+          <div class="panel-icon">↗</div><h3>Keep a safe copy</h3>
+          <p>JSON preserves cards, study settings, and review history. CSV is a portable card-only export; import CSV/TSV below.</p>
+          <div class="button-stack"><button id="backup-json" class="button button-primary" type="button">Download full JSON backup</button><button id="backup-csv" class="button button-outline" type="button">Export all cards as CSV</button><label class="button button-outline file-button">Restore JSON backup<input id="restore-json" type="file" accept=".json,application/json"></label></div>
+        </article>
+        <article class="panel">
+          <div class="panel-icon">▤</div><h3>Move a deck</h3>
+          <p>Export an individual deck, or bring in notes from Anki or another CSV/TSV file.</p>
+          <div class="button-stack"><label class="field-label" for="export-deck-select">Deck to export</label><div class="inline-control"><select id="export-deck-select"></select><button id="export-deck" class="button button-outline" type="button">Export</button></div><label class="button button-outline file-button">Import deck JSON<input id="import-deck-json" type="file" accept=".json,application/json"></label><label class="button button-outline file-button">Import / restore Anki, CSV, or TSV<input id="import-text" type="file" accept=".txt,.tsv,.csv,text/plain,text/csv"></label><label class="field-label" for="import-target-deck">Import text into</label><select id="import-target-deck"></select></div>
+        </article>
+      </div>
+      <article class="panel danger-panel">
+        <div><h3>Clear all cards</h3><p>Remove every card and review log. Your decks and app settings will remain.</p></div>
+        <button id="clear-cards" class="button button-danger" type="button">Clear all cards</button>
+      </article>
+      <article class="panel cache-panel">
+        <div><h3>App cache</h3><p id="cache-status">Checking offline cache…</p></div>
+        <button id="force-refresh" class="button button-outline" type="button">Force refresh app</button>
+      </article>
+    </section>
+  </main>
+
+  <footer><span>GG</span><span>Made with love · Genrev</span></footer>
+
+  <dialog id="card-dialog" class="editor-dialog">
+    <form id="card-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">CARD EDITOR</p><h2 id="card-dialog-title">Create a card</h2></div><button class="icon-button close-dialog" type="button" aria-label="Close">×</button></div>
+      <input id="edit-card-id" type="hidden">
+      <label for="edit-deck">Deck <span class="required">*</span></label><div class="field-with-button"><select id="edit-deck" required></select><button id="editor-new-deck" class="button button-outline" type="button">＋</button></div>
+      <label for="edit-type">Card type</label><select id="edit-type"><option value="basic">Basic</option><option value="cloze">Cloze deletion</option><option value="image-occlusion">Image occlusion</option></select>
+      <p id="cloze-help" class="cloze-help hidden">Write a sentence such as: The antidote for heparin is {{c1::protamine}}. Use {{c1::answer::hint}} to show a hint. Each c-number creates its own study card; repeat a number to hide multiple parts together.</p>
+      <label id="edit-front-label" for="edit-front">Front / prompt <span class="required">*</span></label><textarea id="edit-front" rows="3" required placeholder="What should you recall?"></textarea>
+      <div id="image-occlusion-tools" class="image-occlusion-tools hidden">
+        <label class="button button-outline file-button">Choose image<input id="image-occlusion-file" type="file" accept="image/*"></label>
+        <p class="field-hint">Draw one or more boxes over the image. By default, each box becomes its own study card.</p>
+        <label class="check-row" style="display: flex; align-items: center;"><input id="occlusion-hide-all" type="checkbox" style="margin: 0;"> Hide all boxes and guess once</label>
+        <div id="image-occlusion-editor" class="image-occlusion-editor hidden" aria-label="Image occlusion editor">
+          <div id="image-occlusion-stage" class="image-occlusion-stage">
+            <img id="image-occlusion-preview" alt="Image being prepared for occlusion cards">
+            <div id="image-occlusion-region-layer" class="image-occlusion-region-layer"></div>
+            <div id="image-occlusion-draft" class="image-occlusion-draft hidden"></div>
+          </div>
+        </div>
+        <div id="image-occlusion-regions" class="image-occlusion-regions"></div>
+        <button id="clear-occlusion-regions" class="button button-outline" type="button">Clear all boxes</button>
+      </div>
+      <div id="cloze-tools" class="cloze-tools hidden">
+        <label for="cloze-hint">Hint (optional)<input id="cloze-hint" type="text" placeholder="e.g. antidote"></label>
+        <button id="make-cloze" class="button button-outline" type="button">Convert selection to cloze</button>
+        <span>Select prompt text above, then wrap it as a deletion.</span>
+      </div>
+      <label id="edit-back-label" for="edit-back">Back / answer <span class="required">*</span></label><textarea id="edit-back" rows="3" required placeholder="The answer"></textarea>
+      <div id="extended-card-fields" class="hidden">
+        <label for="edit-rationale">NCLEX rationale / clinical pearl</label><textarea id="edit-rationale" rows="3" placeholder="Why is this the best answer?"></textarea>
+        <label for="edit-safety">Key lab values / safety checks <span class="label-hint">one item per line</span></label><textarea id="edit-safety" rows="3" placeholder="Check the latest potassium level&#10;Use the six rights of medication administration"></textarea>
+        <label for="edit-tags">Tags <span class="label-hint">comma separated</span></label><input id="edit-tags" type="text" placeholder="high-yield, lab-values">
+      </div>
+      <div class="dialog-actions"><button id="delete-card" class="button button-danger hidden" type="button">Delete</button><span class="action-spacer"></span><button class="button button-outline close-dialog" type="button">Cancel</button><button class="button button-primary" type="submit">Save card</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="deck-dialog" class="editor-dialog small-dialog">
+    <form id="deck-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">DECK SETTINGS</p><h2 id="deck-dialog-title">Create a deck</h2></div><button class="icon-button close-dialog" type="button" aria-label="Close">×</button></div>
+      <input id="edit-deck-id" type="hidden">
+      <label for="deck-name">Deck name <span class="required">*</span></label><input id="deck-name" required maxlength="60" placeholder="e.g. Pharmacology">
+      <label for="deck-parent">Parent deck <span class="label-hint">optional</span></label><select id="deck-parent"><option value="">Top-level deck</option></select><p class="field-hint">Studying a parent deck includes its subdecks.</p>
+      <div class="two-fields"><div><label for="deck-new-limit">New cards / day</label><input id="deck-new-limit" type="number" min="0" max="500" value="20"></div><div><label for="deck-review-limit">Reviews / day</label><input id="deck-review-limit" type="number" min="0" max="2000" value="200"></div></div>
+      <div class="dialog-actions"><button id="delete-deck" class="button button-danger hidden" type="button">Delete deck</button><span class="action-spacer"></span><button class="button button-outline close-dialog" type="button">Cancel</button><button class="button button-primary" type="submit">Save deck</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="move-card-dialog" class="editor-dialog small-dialog">
+    <form id="move-card-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">MOVE CARD</p><h2>Choose a destination</h2></div><button class="icon-button close-dialog" type="button" aria-label="Close">×</button></div>
+      <input id="move-card-id" type="hidden">
+      <label for="move-card-deck">Move to deck</label><select id="move-card-deck" required></select>
+      <p class="field-hint">Cards from the same note move together with their review history.</p>
+      <div class="dialog-actions"><button class="button button-outline close-dialog" type="button">Cancel</button><button class="button button-primary" type="submit">Move card</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
