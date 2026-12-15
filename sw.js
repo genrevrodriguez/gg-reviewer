@@ -1,14 +1,19 @@
-const CACHE_VERSION = "recall-nclex-v1.11.9";
+const CACHE_VERSION = "recall-nclex-v1.12.3";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./anki.js",
   "./db.js",
   "./scheduler.js",
   "./formats.js",
   "./manifest.json",
-  "./icons/icon.svg"
+  "./icons/icon.svg",
+  "./vendor/fflate-browser.js",
+  "./vendor/fzstd.js",
+  "./vendor/sql-wasm.js",
+  "./vendor/sql-wasm.wasm"
 ];
 
 self.addEventListener("install", (event) => {

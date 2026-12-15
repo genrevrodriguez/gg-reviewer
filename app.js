@@ -1,6 +1,7 @@
 import { db } from "./db.js";
 import { formatInterval, getQueue, schedulePreview } from "./scheduler.js";
-import { containsCloze, downloadFile, getClozeNumbers, makeId, parseDelimitedNotes, renderCloze, toCsv } from "./formats.js";
+import { parseApkg } from "./anki.js";
+import { cleanHtml, containsCloze, downloadFile, getClozeNumbers, makeId, parseDelimitedNotes, renderCloze, toCsv } from "./formats.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -17,6 +18,7 @@ let queue = [];
 let queueIndex = 0;
 let currentCard = null;
 let answerShown = false;
+let studyEditCardId = null;
 let toastTimer;
 let pointerCardDrag = null;
 let occlusionImageData = "";
@@ -250,7 +252,8 @@ function setView(name) {
   if (name === "study") updateStudyReady();
 }
 
-function showCardEditor(card = null) {
+function showCardEditor(card = null, fromStudy = false) {
+  studyEditCardId = fromStudy ? card?.id || null : null;
   $("#card-form").reset();
   $("#edit-card-id").value = card?.id || "";
   $("#card-dialog-title").textContent = card ? "Edit card" : "Create a card";
@@ -550,6 +553,7 @@ function stripCardTypeFields(card) {
     occlusionMode: _occlusionMode,
     occlusionRegions: _occlusionRegions,
     regionId: _regionId,
+    sourceOcclusionOrd: _sourceOcclusionOrd,
     ...base
   } = card || {};
   return base;
@@ -559,7 +563,11 @@ async function saveCard(event) {
   event.preventDefault();
   const id = $("#edit-card-id").value;
   const prior = cards.find((card) => card.id === id);
+  const editedFromStudy = studyEditCardId === id;
   const priorGroup = prior?.noteId ? cards.filter((card) => card.noteId === prior.noteId) : prior ? [prior] : [];
+  const sourceOcclusionGroup = prior?.sourceOcclusionOrd === undefined
+    ? priorGroup
+    : priorGroup.filter((item) => item.sourceOcclusionOrd === prior.sourceOcclusionOrd);
   const type = $("#edit-type").value;
   const front = $("#edit-front").value.trim();
   const back = $("#edit-back").value.trim();
@@ -581,7 +589,7 @@ async function saveCard(event) {
       notify("Draw at least one box over the image.");
       return;
     }
-    const existingOcclusionCards = priorGroup.filter((item) => item.type === "image-occlusion");
+    const existingOcclusionCards = sourceOcclusionGroup.filter((item) => item.type === "image-occlusion");
     if ($("#occlusion-hide-all").checked && existingOcclusionCards.length > 1) {
       const removedCardCount = existingOcclusionCards.length - 1;
       if (!confirm(`Combine these ${existingOcclusionCards.length} image-occlusion cards into one? This deletes ${removedCardCount} other ${removedCardCount === 1 ? "card" : "cards"} and their review history. The card you are editing keeps its schedule.`)) return;
@@ -617,7 +625,8 @@ async function saveCard(event) {
         occlusionMode: "all",
         occlusionRegions: occlusionRegions.map((region) => ({ ...region, label: region.label.trim() })),
         occlusion: { x: firstRegion.x, y: firstRegion.y, width: firstRegion.width, height: firstRegion.height },
-        occlusionLabel: firstRegion.label.trim()
+        occlusionLabel: firstRegion.label.trim(),
+        ...(prior?.sourceOcclusionOrd === undefined ? {} : { sourceOcclusionOrd: prior.sourceOcclusionOrd })
       }];
     } else {
       savedCards = occlusionRegions.map((region, index) => {
@@ -636,12 +645,13 @@ async function saveCard(event) {
           regionId: region.id,
           imageData: occlusionImageData,
           occlusion: { x: region.x, y: region.y, width: region.width, height: region.height },
-          occlusionLabel: label
+          occlusionLabel: label,
+          ...(prior?.sourceOcclusionOrd === undefined ? {} : { sourceOcclusionOrd: prior.sourceOcclusionOrd })
         };
       });
     }
     const savedIds = new Set(savedCards.map((item) => item.id));
-    const removedIds = priorGroup.filter((item) => !savedIds.has(item.id)).map((item) => item.id);
+    const removedIds = sourceOcclusionGroup.filter((item) => !savedIds.has(item.id)).map((item) => item.id);
     await db.saveCardGroup(savedCards, removedIds);
   } else if (type === "cloze") {
     const noteId = prior?.noteId || makeId("note");
@@ -656,6 +666,7 @@ async function saveCard(event) {
         occlusionMode: _occlusionMode,
         occlusionRegions: _occlusionRegions,
         regionId: _regionId,
+        sourceOcclusionOrd: _sourceOcclusionOrd,
         ...existingCard
       } = existing || {};
       return {
@@ -677,6 +688,7 @@ async function saveCard(event) {
       occlusionMode: _occlusionMode,
       occlusionRegions: _occlusionRegions,
       regionId: _regionId,
+      sourceOcclusionOrd: _sourceOcclusionOrd,
       ...basicCard
     } = existing || {};
     const card = {
@@ -688,7 +700,35 @@ async function saveCard(event) {
   }
   elements.cardDialog.close();
   await refreshData();
+  if (editedFromStudy && prior) {
+    studyEditCardId = null;
+    refreshStudyAfterCardEdit(prior);
+  }
   notify(prior ? "Card updated." : "Card added.");
+}
+
+function refreshStudyAfterCardEdit(previousCard) {
+  const updatedCard = cards.find((card) => card.id === previousCard.id)
+    || (previousCard.noteId ? cards.find((card) => card.noteId === previousCard.noteId) : null);
+  const currentCardIds = new Set(cards.map((card) => card.id));
+  if (updatedCard) {
+    const duplicateIndex = queue.findIndex((card, index) => index > queueIndex && card.id === updatedCard.id);
+    if (duplicateIndex >= 0) queue.splice(duplicateIndex, 1);
+    queue[queueIndex] = updatedCard;
+    currentCard = updatedCard;
+  } else {
+    queue.splice(queueIndex, 1);
+    currentCard = null;
+  }
+  queue = queue.filter((card, index) => index <= queueIndex || currentCardIds.has(card.id));
+  if (!currentCard) {
+    if (queueIndex >= queue.length) {
+      completeSession();
+      return;
+    }
+    currentCard = queue[queueIndex];
+  }
+  displayCurrentCard();
 }
 
 async function saveDeck(event) {
@@ -718,6 +758,7 @@ async function saveDeck(event) {
 
 function displayCurrentCard() {
   if (!currentCard) return;
+  $("#edit-study-card").classList.remove("hidden");
   const deck = decks.find((item) => item.id === currentCard.deckId);
   $("#card-deck").textContent = deck?.name || "Study card";
   const isImageOcclusion = currentCard.type === "image-occlusion";
@@ -787,6 +828,7 @@ function renderOcclusionCard(card, reveal) {
 
 function completeSession() {
   currentCard = null;
+  $("#edit-study-card").classList.add("hidden");
   $("#flashcard").classList.add("hidden");
   $("#rating-panel").classList.add("hidden");
   $("#session-complete").classList.remove("hidden");
@@ -933,6 +975,10 @@ async function importDeckFile(file) {
 }
 
 async function importTextFile(file) {
+  if (/\.apkg$/i.test(file.name)) {
+    await importApkgFile(file);
+    return;
+  }
   if (!decks.length) throw new Error("Create a deck before importing notes.");
   const targetDeckId = $("#import-target-deck").value;
   const targetDeck = decks.find((deck) => deck.id === targetDeckId);
@@ -957,6 +1003,119 @@ async function importTextFile(file) {
     ? ` Skipped ${skipped} rows without importable text; image-occlusion media is not included in text exports.`
     : "";
   notify(`Imported ${notes.length} notes as ${cardCount} cards into ${targetDeck.name}.${skippedMessage}`);
+}
+
+async function importApkgFile(file) {
+  const parsed = await parseApkg(await file.arrayBuffer());
+  const importedDecks = [];
+  const deckIdsByPath = new Map();
+  const deckPathKey = (path) => path.map((name) => name.toLocaleLowerCase()).join("\x1f");
+  const existingById = new Map(decks.map((deck) => [deck.id, deck]));
+  const existingByPath = new Map();
+  const pathForDeck = (deck, visited = new Set()) => {
+    if (!deck || visited.has(deck.id)) return [];
+    visited.add(deck.id);
+    const parent = existingById.get(deck.parentId);
+    return [...pathForDeck(parent, visited), deck.name];
+  };
+  for (const deck of decks) existingByPath.set(deckPathKey(pathForDeck(deck)), deck);
+
+  const selectedTarget = decks.find((deck) => deck.id === $("#import-target-deck").value);
+  const targetPath = selectedTarget ? pathForDeck(selectedTarget) : [];
+  const paths = new Map(parsed.decks
+    .filter((deck) => deck.path.length)
+    .map((deck) => [deckPathKey(deck.path), deck.path]));
+  for (const card of parsed.cards) {
+    if (card.deckPath.length) paths.set(deckPathKey(card.deckPath), card.deckPath);
+  }
+  if (parsed.cards.some((card) => !card.deckPath.length)) {
+    const defaultPath = selectedTarget ? targetPath : ["Default"];
+    if (defaultPath.length) paths.set(deckPathKey(defaultPath), defaultPath);
+  }
+
+  for (const path of [...paths.values()].sort((a, b) => a.length - b.length)) {
+    const key = deckPathKey(path);
+    if (existingByPath.has(key)) {
+      deckIdsByPath.set(key, existingByPath.get(key).id);
+      continue;
+    }
+    const parentId = path.length > 1 ? deckIdsByPath.get(deckPathKey(path.slice(0, -1))) : null;
+    const deck = {
+      id: makeId("deck"),
+      name: path[path.length - 1],
+      parentId: parentId || null,
+      createdAt: Date.now()
+    };
+    importedDecks.push(deck);
+    deckIdsByPath.set(key, deck.id);
+  }
+
+  const nextPosition = new Map();
+  for (const card of cards) {
+    const current = nextPosition.get(card.deckId) || 0;
+    nextPosition.set(card.deckId, Math.max(current, Number.isFinite(card.position) ? card.position + 1 : (card.createdAt || 0) + 1));
+  }
+  const noteIds = new Map();
+  const imageDataUrls = new Map();
+  const importedCards = [];
+  for (const source of parsed.cards) {
+    const sourcePath = source.deckPath.length ? source.deckPath : targetPath.length ? targetPath : ["Default"];
+    const deckId = deckIdsByPath.get(deckPathKey(sourcePath));
+    if (!deckId) throw new Error(`Could not resolve the Anki deck "${sourcePath.join("::")}".`);
+    const noteId = noteIds.get(source.noteKey) || makeId("note");
+    noteIds.set(source.noteKey, noteId);
+    const position = nextPosition.get(deckId) || 0;
+    nextPosition.set(deckId, position + 1);
+    const common = {
+      id: makeId("card"),
+      deckId,
+      noteId,
+      type: source.type,
+      front: cleanHtml(source.front),
+      back: cleanHtml(source.back),
+      rationale: cleanHtml(source.rationale),
+      safety: "",
+      tags: source.tags,
+      state: "new",
+      ease: 2.5,
+      intervalDays: 0,
+      repetitions: 0,
+      dueAt: 0,
+      createdAt: Date.now(),
+      position
+    };
+    if (source.type === "cloze") {
+      if (!containsCloze(common.front)) throw new Error("A cloze note in this Anki package has no usable cloze deletion.");
+      importedCards.push({ ...common, clozeNumber: source.clozeNumber });
+    } else if (source.type === "image-occlusion") {
+      let imageData = imageDataUrls.get(source.imageData);
+      if (!imageData) {
+        const response = await fetch(source.imageData);
+        const imageBlob = await response.blob();
+        const imageFile = new File([imageBlob], "anki-image", { type: imageBlob.type });
+        imageData = await prepareOcclusionImage(imageFile);
+        imageDataUrls.set(source.imageData, imageData);
+      }
+      const occlusionRegions = source.occlusionRegions.map((region) => ({ ...region, id: makeId("region") }));
+      importedCards.push({
+        ...common,
+        imageData,
+        occlusionMode: "all",
+        sourceOcclusionOrd: source.occlusionOrd,
+        occlusionRegions,
+        occlusion: (({ x, y, width, height }) => ({ x, y, width, height }))(occlusionRegions[0]),
+        regionId: occlusionRegions[0].id,
+        occlusionLabel: ""
+      });
+    } else {
+      importedCards.push(common);
+    }
+  }
+
+  await db.saveDecksAndCards(importedDecks, importedCards);
+  await refreshData();
+  const skippedMessage = parsed.skippedNotes ? ` Skipped ${parsed.skippedNotes} notes without usable front/back fields.` : "";
+  notify(`Imported ${importedCards.length} cards into ${new Set(importedCards.map((card) => card.deckId)).size} decks.${skippedMessage}`);
 }
 
 function registerWorker() {
@@ -1062,9 +1221,16 @@ function attachEvents() {
       const id = $("#edit-card-id").value;
       if (!id || !confirm("Delete this card and its review history? Other cards from the same note will also be deleted.")) return;
       const selected = cards.find((card) => card.id === id);
+      const deletedFromStudy = studyEditCardId === id;
       const ids = selected?.noteId ? cards.filter((card) => card.noteId === selected.noteId).map((card) => card.id) : [id];
       await db.deleteCardsAndReviews(ids);
-      elements.cardDialog.close(); await refreshData(); notify("Card deleted.");
+      elements.cardDialog.close();
+      await refreshData();
+      if (deletedFromStudy && selected) {
+        studyEditCardId = null;
+        refreshStudyAfterCardEdit(selected);
+      }
+      notify("Card deleted.");
     })().catch(showError);
   });
   $("#card-search").addEventListener("input", renderCards);
@@ -1179,13 +1345,17 @@ function attachEvents() {
   });
   $("#start-study").addEventListener("click", startSession);
   $("#end-study").addEventListener("click", () => { $("#study-session").classList.add("hidden"); $("#study-setup").classList.remove("hidden"); });
+  $("#edit-study-card").addEventListener("click", () => {
+    if (currentCard) showCardEditor(currentCard, true);
+  });
   $("#flashcard").addEventListener("click", flipCard);
   $("#flashcard").addEventListener("keydown", (event) => {
     if ((event.key === " " || event.key === "Enter") && !answerShown) { event.preventDefault(); flipCard(); }
   });
   $$(".rating").forEach((button) => button.addEventListener("click", () => rateCard(button.dataset.rating).catch(showError)));
   document.addEventListener("keydown", (event) => {
-    if (!$("#view-study").classList.contains("active") || $("#study-session").classList.contains("hidden") || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    if (!$("#view-study").classList.contains("active") || $("#study-session").classList.contains("hidden")
+      || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || elements.cardDialog.open || event.target === $("#edit-study-card")) return;
     if (event.key === " " || event.key === "Enter") {
       if (!answerShown && currentCard) { event.preventDefault(); flipCard(); }
     } else if (answerShown && /^[1-4]$/.test(event.key)) {

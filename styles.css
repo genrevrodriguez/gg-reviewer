@@ -562,8 +562,8 @@ main {
   margin: auto;
   align-self: stretch;
   text-align: center;
-  padding: 35px 20px;
-  font: 700 clamp(20px, 3vw, 28px) / 1.4 Calibri, sans-serif;
+  padding: 20px;
+  font: 700 clamp(20px, 3vw, 20px) / 1.4 Calibri, sans-serif;
   white-space: pre-wrap;
 }
 .card-answer {
@@ -1671,8 +1671,8 @@ footer {
   color: #fff;
 }
 .io-study-mask.revealed {
-  border: 3px solid #d56d4b;
-  background: rgba(255, 255, 255, 0.82);
+  border: 2px solid #d56d4b;
+  background: rgba(255, 255, 255, 0);
   color: #172923;
   font-size: clamp(10px, 1.5vw, 15px);
   font-weight: 800;

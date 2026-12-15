@@ -87,6 +87,17 @@ export const db = {
     return value?.value || {};
   },
   saveDeck: (deck) => put("decks", deck),
+  saveDecksAndCards: async (decks, cards) => {
+    const database = await openDatabase();
+    const tx = database.transaction(["decks", "cards"], "readwrite");
+    decks.forEach((deck) => tx.objectStore("decks").put(deck));
+    cards.forEach((card) => tx.objectStore("cards").put(card));
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("Could not import the Anki deck."));
+      tx.onabort = () => reject(tx.error || new Error("The Anki import was cancelled."));
+    });
+  },
   deleteDeck: (id) => remove("decks", id),
   saveCard: (card) => put("cards", card),
   deleteCard: (id) => remove("cards", id),
